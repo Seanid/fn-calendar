@@ -304,6 +304,7 @@ async function loadToday() {
 /* ---------------- 渲染入口 ---------------- */
 
 function render() {
+  closeMorePop(); // 重绘会销毁锚点，先收起「+N 更多」悬浮面板
   renderToolbar();
   renderSidebar();
   renderTodoPanel();
@@ -916,6 +917,116 @@ function renderMonthView(area) {
   area.appendChild(view);
 }
 
+/* ---------------- 月视图「+N 更多」悬浮面板 ---------------- */
+
+let morePopEl = null;
+let morePopTimer = null;
+let morePopAnchor = null;
+
+/** 日程的悬停提示文案（月格 pill 与更多面板共用） */
+function eventTip(ev) {
+  const remote = ev.remote
+    ? isFeishuEvent(ev)
+      ? (isRecurringInstance(ev) ? '（' + ev.calendarName + '·重复系列，可编辑整体系列）' : '（' + ev.calendarName + '，可编辑/拖拽）')
+      : '（' + ev.calendarName + '，只读订阅）'
+    : '';
+  return ev.title + remote + (ev.allDay ? '' : ' ' + fmtTime(ev.start) + '-' + fmtTime(ev.end));
+}
+
+function closeMorePop() {
+  if (morePopTimer) { clearTimeout(morePopTimer); morePopTimer = null; }
+  if (morePopEl) { morePopEl.remove(); morePopEl = null; }
+  morePopAnchor = null;
+}
+
+function scheduleCloseMorePop() {
+  if (morePopTimer) clearTimeout(morePopTimer);
+  morePopTimer = setTimeout(() => {
+    morePopTimer = null;
+    if (morePopEl) { morePopEl.remove(); morePopEl = null; }
+    morePopAnchor = null;
+  }, 160);
+}
+
+/** 把面板摆到锚点下方（放不下则翻到上方），并夹在视口内 */
+function placeMorePop(pop, anchor) {
+  const r = anchor.getBoundingClientRect();
+  const pad = 8;
+  const pw = pop.offsetWidth;
+  const ph = pop.offsetHeight;
+  let left = r.left;
+  if (left + pw > window.innerWidth - pad) left = window.innerWidth - pw - pad;
+  if (left < pad) left = pad;
+  let top = r.bottom + 6;
+  if (top + ph > window.innerHeight - pad) top = r.top - ph - 6; // 下方不够 → 向上翻
+  if (top < pad) top = pad;
+  pop.style.left = Math.round(left) + 'px';
+  pop.style.top = Math.round(top) + 'px';
+}
+
+/** 滚动/缩放后：指针仍停在「更多」上就跟着走，否则收起（避免面板浮在错位置） */
+function followMorePop() {
+  if (!morePopEl || !morePopAnchor) return;
+  if (!morePopAnchor.isConnected || !morePopAnchor.matches(':hover')) { closeMorePop(); return; }
+  const r = morePopAnchor.getBoundingClientRect();
+  if (r.bottom < 0 || r.top > window.innerHeight) { closeMorePop(); return; }
+  placeMorePop(morePopEl, morePopAnchor);
+}
+
+/** 悬浮展开当天全部日程；锚点上方/下方自动翻转，避免超出视口 */
+function openMorePop(events, day, anchor) {
+  closeMorePop();
+  if (!anchor || !anchor.isConnected) return;
+  const pop = el('div', 'ev-more-pop');
+  pop.setAttribute('role', 'dialog');
+  pop.appendChild(
+    el('div', 'ev-more-head', (day.getMonth() + 1) + '月' + day.getDate() + '日 周' + WEEKDAY_CN[day.getDay()] + ' · 共 ' + events.length + ' 项')
+  );
+  events.forEach((ev) => {
+    const row = el('div', 'ev-more-row');
+    row.tabIndex = 0;
+    const bar = el('span', 'ev-more-bar');
+    bar.style.background = evColor(ev);
+    const time = el('span', 'ev-more-time', ev.allDay ? '全天' : fmtTime(ev.start));
+    const title = el('span', 'ev-more-title' + (ev.remote ? ' remote' : ''), ev.title);
+    row.appendChild(bar);
+    row.appendChild(time);
+    row.appendChild(title);
+    row.title = eventTip(ev);
+    const go = (e) => {
+      e.stopPropagation();
+      closeMorePop();
+      openEvent(ev);
+    };
+    row.addEventListener('click', go);
+    row.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); go(e); }
+    });
+    pop.appendChild(row);
+  });
+  // 鼠标从「更多」移入面板时不能关闭
+  pop.addEventListener('mouseenter', () => {
+    if (morePopTimer) { clearTimeout(morePopTimer); morePopTimer = null; }
+  });
+  pop.addEventListener('mouseleave', scheduleCloseMorePop);
+  document.body.appendChild(pop);
+  morePopEl = pop;
+  morePopAnchor = anchor;
+  placeMorePop(pop, anchor);
+}
+
+function bindMorePopover(anchor, events, day) {
+  anchor.addEventListener('mouseenter', () => {
+    if (morePopTimer) { clearTimeout(morePopTimer); morePopTimer = null; }
+    // 轻微延迟：鼠标快速划过格子时不弹面板
+    morePopTimer = setTimeout(() => {
+      morePopTimer = null;
+      openMorePop(events, day, anchor);
+    }, 130);
+  });
+  anchor.addEventListener('mouseleave', scheduleCloseMorePop);
+}
+
 function buildDayCell(c) {
   const cell = el('div', 'day-cell');
   const key = fmtDate(new Date(c.year, c.month - 1, c.day));
@@ -944,12 +1055,7 @@ function buildDayCell(c) {
     else if (isFeishuEvent(ev)) cls += ' writable-remote';
     const pill = el('div', cls, ev.title);
     pill.style.background = evColor(ev);
-    const tipRemote = ev.remote
-      ? isFeishuEvent(ev)
-        ? (isRecurringInstance(ev) ? '（' + ev.calendarName + '·重复系列，可编辑整体系列）' : '（' + ev.calendarName + '，可编辑/拖拽）')
-        : '（' + ev.calendarName + '，只读订阅）'
-      : '';
-    pill.title = ev.title + tipRemote + (ev.allDay ? '' : ' ' + fmtTime(ev.start) + '-' + fmtTime(ev.end));
+    pill.title = eventTip(ev);
     pill.addEventListener('click', (e) => {
       e.stopPropagation();
       openEvent(ev);
@@ -961,11 +1067,14 @@ function buildDayCell(c) {
     const more = el('div', 'ev-more', '＋' + (cellEvents.length - 3) + ' 更多');
     more.addEventListener('click', (e) => {
       e.stopPropagation();
+      closeMorePop();
       const d = new Date(c.year, c.month - 1, c.day);
       state.selected = d;
       state.view = 'day';
       refreshAll();
     });
+    // 鼠标悬停即展开当天全部日程（点击仍按原逻辑跳到日视图）
+    bindMorePopover(more, cellEvents, new Date(c.year, c.month - 1, c.day));
     evWrap.appendChild(more);
   }
   cell.appendChild(evWrap);
@@ -2603,8 +2712,15 @@ function bindEvents() {
   });
 
   document.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape') { closeEditor(); closeDrawer(); }
+    if (e.key === 'Escape') { closeEditor(); closeDrawer(); closeMorePop(); }
   });
+
+  // 滚动/改窗口尺寸后让面板跟随锚点（面板自身滚动要放行，否则一滚就关）
+  window.addEventListener('scroll', (e) => {
+    if (morePopEl && e.target instanceof Node && morePopEl.contains(e.target)) return;
+    followMorePop();
+  }, true);
+  window.addEventListener('resize', followMorePop);
 }
 
 async function init() {

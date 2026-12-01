@@ -515,12 +515,72 @@ body {
 .ev-pill:hover { filter: brightness(1.08); }
 
 .ev-more {
+  align-self: flex-start; /* 底色只包住文字，不拉满整行 */
+  margin-left: -1px;
+  padding: 1px 5px 1px 4px;
+  border-radius: 4px;
   font-size: 11px;
   color: var(--accent-blue);
-  padding-left: 4px;
   cursor: pointer;
 }
-.ev-more:hover { text-decoration: underline; }
+.ev-more:hover { background: #e8f2fe; }
+
+/* 「+N 更多」悬浮面板：鼠标经过列出当天全部日程（fixed 定位，随锚点自动上下翻转） */
+.ev-more-pop {
+  position: fixed;
+  z-index: 220;
+  min-width: 212px;
+  max-width: 304px;
+  max-height: 62vh;
+  overflow-y: auto;
+  padding: 6px;
+  background: #fff;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  box-shadow: 0 10px 30px rgba(16, 24, 40, .16), 0 2px 6px rgba(16, 24, 40, .06);
+  animation: ev-pop-in .12s ease-out;
+}
+@keyframes ev-pop-in {
+  from { opacity: 0; transform: translateY(-3px); }
+  to { opacity: 1; transform: none; }
+}
+
+.ev-more-head {
+  padding: 3px 7px 7px;
+  margin-bottom: 4px;
+  border-bottom: 1px solid #f0f0f3;
+  font-size: 11.5px;
+  color: var(--text-dim);
+  white-space: nowrap;
+}
+
+.ev-more-row {
+  display: grid;
+  grid-template-columns: 3px 42px minmax(0, 1fr);
+  align-items: center;
+  gap: 8px;
+  padding: 6px 7px;
+  border-radius: 6px;
+  cursor: pointer;
+}
+.ev-more-row:hover,
+.ev-more-row:focus-visible { background: #f2f6fc; outline: none; }
+.ev-more-bar { width: 3px; height: 16px; border-radius: 2px; }
+.ev-more-time {
+  font-size: 11px;
+  color: var(--text-dim);
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.ev-more-title {
+  font-size: 12.5px;
+  color: var(--text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.ev-more-title.remote { color: #3a3a42; }
+.ev-more-row:hover .ev-more-title { color: var(--accent-blue); }
 
 /* ------------------------------------------------------------
    周 / 日视图
